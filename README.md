@@ -1,4 +1,4 @@
-# Job-Ready dbt + Databricks E-Commerce Project [2026]
+# ShopFlow Analytics (dbt + Databricks E-Commerce Project) 
 
 End-to-end data pipeline for an e-commerce analytics layer: **orders**, **customers**, **products**, and **order line items**. Built with dbt on Databricks so you can run it locally or deploy via CI/CD.
 
@@ -137,15 +137,31 @@ If you add a workflow (e.g. `.github/workflows/dbt.yml`) that runs dbt on PRs, u
 | `DBT_SCHEMA`           | Schema for CI runs       |
 | `DATABRICKS_CATALOG`   | Unity Catalog name       |
 
-## Interview talking points
+## Architecture & Design
 
-When asked *"Walk me through a data project you've built"* or *"What's in your dbt project?"*, you can say:
+### Data Flow
 
-- **Architecture:** "I built a medallion pipeline on Databricks: bronze for raw data, silver for staging and intermediate models, gold for fact and dimension tables. Schema names are clean—no prefix or postfix."
-- **Facts & dimensions:** "Gold has two fact tables—`fct_orders` (order grain) and `fct_order_items` (line grain)—and one dimension, `dim_products`. Customers are in `scd_customers` only (Type 2 SCD, attributes only, no order aggregates)."
-- **Scale & history:** "The fact tables are incremental with merge so we only process new data. Customer changes are tracked in `scd_customers` for point-in-time reporting."
-- **Quality & impact:** "I added generic tests (unique, not_null, relationships, accepted_values) and singular tests for business rules. Exposures link gold models to dashboards so we can see downstream impact."
-- **Deployment:** "The pipeline runs in CI on every push via GitHub Actions against Databricks, and can be scheduled with Databricks Jobs for production."
+This project implements a **medallion pipeline** with clean schema separation:
+
+1. **Bronze Layer** — Raw CSV seeds loaded as-is into the `bronze` schema. No transformations; serves as the single source of truth.
+2. **Silver Layer** — Staging and intermediate views in the `silver` schema. Staging models (`stg_*`) transform raw data 1:1 with light business logic. Intermediate models (`int_*`) enrich and combine data for downstream consumption.
+3. **Gold Layer** — Analytics-ready marts in the `gold` schema:
+   - `fct_orders` and `fct_order_items` — Incremental fact tables (merge strategy) to track only new/changed records.
+   - `dim_products` — Dimension table for product attributes.
+   - `scd_customers` — Slowly changing dimension (Type 2) snapshot for customer history; enables point-in-time analysis via `dbt_valid_from` / `dbt_valid_to`.
+
+### Key Design Decisions
+
+- **No schema prefix/postfix** — Clean, readable names: `bronze.raw_orders` (not `stg_bronze_raw_orders`).
+- **Incremental facts** — `fct_orders` and `fct_order_items` use merge-based incremental logic; only new/updated records are processed each run.
+- **Customer SCD only** — Customers reside exclusively in `scd_customers` (attributes only); no redundant order aggregates.
+- **Quality gates** — Generic tests (unique, not_null, relationships, accepted_values) + singular business rules (revenue ≥ 0, no future dates, positive quantity, valid email, positive price).
+- **Exposures** — Documented downstream consumers (CEO dashboard, product analytics) for impact tracking and lineage.
+
+### Hooks & Automation
+
+- **Hooks** — `on-run-start` and `on-run-end` macros in `dbt_project.yml` log run metadata and status.
+- **Production deployment** — Bundle and job configuration in `resources/dbt_shopflow_job.yml` enables serverless scheduling on Databricks.
 
 See **[docs/GOLD_LAYER_QUESTIONS.md](docs/GOLD_LAYER_QUESTIONS.md)** for the dimensional model and 30+ business questions answerable from the gold layer.
 
@@ -158,13 +174,6 @@ The pipeline is defined as a **Databricks Asset Bundle** so job and resources de
 - **`databricks.yml`** — bundle root: bundle name, variables (`warehouse_id`, `catalog`, `dbt_schema`), and target `prod`.
 - **`resources/dbt_shopflow_job.yml`** — job `dbtXdatabricks_shopflow` with one **dbt task** (serverless): `project_directory` = deployed bundle root, schema `bronze`, catalog `workspace`, commands `dbt deps`, `dbt seed`, `dbt snapshot`, `dbt run`, `dbt test`, and environment `dbt-default` (dbt-databricks ≥1.0, &lt;2.0).
 
-**Push to `dev`** or **merge to `main`** runs the corresponding deploy workflow, which syncs the repo and deploys/updates the job. Run the job from the Databricks Jobs UI or:
 
-```bash
-export DATABRICKS_HOST="https://your-workspace.cloud.databricks.com"
-databricks bundle run dbtXdatabricks_shopflow -t dev   # or -t prod
-```
-
-Legacy **`databricks/job_dbt_pipeline.json`** is kept for reference; the canonical definition is the bundle in `resources/`.
 
 

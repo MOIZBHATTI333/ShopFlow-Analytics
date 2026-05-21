@@ -4,13 +4,13 @@ bundle:
 variables:
   warehouse_id:
     description: SQL warehouse ID for the dbt task (overridden per target)
-    default: "6f9ea3149e2abcf0"
+    default: "YOUR_WAREHOUSE_ID"
   warehouse_id_dev:
     description: SQL warehouse ID for dev target
-    default: "6f9ea3149e2abcf0"
+    default: "YOUR_DEV_WAREHOUSE_ID"
   warehouse_id_prod:
     description: SQL warehouse ID for prod target
-    default: "6f9ea3149e2abcf0"
+    default: "YOUR_PROD_WAREHOUSE_ID"
   catalog:
     description: Unity catalog name for dbt
     default: workspace
